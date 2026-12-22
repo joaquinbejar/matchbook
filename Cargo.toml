@@ -8,6 +8,7 @@ edition = "2021"
 authors = ["Joaquin Bejar <jb@taunais.com>"]
 license = "MIT"
 repository = "https://github.com/joaquinbejar/matchbook"
+homepage = "https://matchbook.quantstratum.com"
 
 [workspace.dependencies]
 matchbook-engine = { path = "engine", version = "1.0.1" }

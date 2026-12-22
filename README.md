@@ -385,6 +385,12 @@ and [docs/clients.md](docs/clients.md).
 MatchBook has not been audited. Use it on devnet, and on mainnet only with funds you can
 afford to lose, until an audit is published.
 
+## QuantStratum
+
+MatchBook is maintained by [QuantStratum](https://quantstratum.com/en), which builds exchange and trading software. See its [open source projects](https://quantstratum.com/en/open-source).
+
+- [Live demo](https://matchbook.quantstratum.com): trade test tokens against bots on a MatchBook market on Solana devnet.
+
 ## Contribution and Contact
 
 We welcome contributions to this project! If you would like to contribute, please follow these steps:
