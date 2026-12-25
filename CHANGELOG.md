@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-25
+
+### Changed
+- Migrated integration test harness from `litesvm` to `solana-program-test` 4.5.
+- Upgraded Solana dependency stack to 4/5/6 (`solana-pubkey` 4, `solana-instruction` 4,
+  `solana-keypair` 4, `solana-signer` 4, `solana-account` 5, `solana-message` 6,
+  `solana-transaction` 6, `solana-rpc-client` 4.5, `spl-associated-token-account-interface` 3).
+- Upgraded Pinocchio stack (`pinocchio` 0.12, `pinocchio-system` 0.7, `pinocchio-token` 0.9,
+  `pinocchio-associated-token-account` 0.6).
+
 ## [1.0.1] - 2026-10-26
 
 ### Changed
@@ -103,7 +113,8 @@ playground. Not compatible with 0.x markets.
 - On-chain validation for all operations
 - Signed request authentication for trading endpoints
 
-[Unreleased]: https://github.com/joaquinbejar/matchbook/compare/v1.0.1...HEAD
+[Unreleased]: https://github.com/joaquinbejar/matchbook/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/joaquinbejar/matchbook/compare/v1.0.1...v1.1.0
 [1.0.1]: https://github.com/joaquinbejar/matchbook/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/joaquinbejar/matchbook/compare/v0.2.1...v1.0.0
 [0.1.0]: https://github.com/joaquinbejar/matchbook/releases/tag/v0.1.0
