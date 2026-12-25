@@ -7,33 +7,209 @@
     missing_docs
 )]
 
+use std::cell::RefCell;
+
 use jupiter_amm_interface::{
     AccountMap, Amm, AmmContext, KeyedAccount, QuoteParams, SwapMode, SwapParams,
 };
-use litesvm::LiteSVM;
-use litesvm_token::{CreateAssociatedTokenAccountIdempotent, CreateMint, MintTo};
 use matchbook_sdk::engine::{OrderType, Side};
 use matchbook_sdk::ix::{self, CancelAll, MarketAccounts};
 use matchbook_sdk::jupiter::MatchBookAmm;
 use matchbook_sdk::{CreateMarketArgs, OrderArgs, NO_HINT, PROGRAM_ID, TOKEN_PROGRAM_ID};
-use solana_instruction::Instruction;
+use solana_account::Account;
+use solana_clock::Clock;
+use solana_hash::Hash;
+use solana_instruction::{AccountMeta, Instruction};
 use solana_keypair::Keypair;
 use solana_message::Message;
+use solana_program_test::{ProgramTest, ProgramTestContext};
 use solana_pubkey::Pubkey;
+use solana_rent::Rent;
 use solana_signer::Signer;
 use solana_transaction::Transaction;
+use solana_transaction_error::TransactionError;
 
 const LOT: u64 = 1_000_000;
+const SYSTEM: Pubkey = Pubkey::from_str_const("11111111111111111111111111111111");
+const ATA: Pubkey = Pubkey::from_str_const("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL");
+const BPF_LOADER_V2: Pubkey = Pubkey::from_str_const("BPFLoader2111111111111111111111111111111111");
+
+#[derive(Debug)]
+struct FailedMeta {
+    #[allow(dead_code)]
+    err: TransactionError,
+    #[allow(dead_code)]
+    logs: Vec<String>,
+}
+
+struct TestSvm {
+    rt: tokio::runtime::Runtime,
+    ctx: RefCell<Option<ProgramTestContext>>,
+    pt: Option<ProgramTest>,
+}
+
+impl TestSvm {
+    fn new() -> Self {
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .expect("tokio runtime");
+        let mut pt = ProgramTest::default();
+        pt.prefer_bpf(true);
+        Self {
+            rt,
+            ctx: RefCell::new(None),
+            pt: Some(pt),
+        }
+    }
+
+    fn add_program_from_file(
+        &mut self,
+        program_id: Pubkey,
+        path: &str,
+    ) -> Result<(), std::io::Error> {
+        let elf = std::fs::read(path)?;
+        let lamports = Rent::default().minimum_balance(elf.len());
+        self.pt.as_mut().unwrap().add_account(
+            program_id,
+            Account {
+                lamports,
+                data: elf,
+                owner: BPF_LOADER_V2,
+                executable: true,
+                rent_epoch: 0,
+            },
+        );
+        Ok(())
+    }
+
+    fn start_if_needed(&mut self) {
+        if self.ctx.borrow().is_none() {
+            let pt = self.pt.take().unwrap();
+            let ctx = self.rt.block_on(pt.start_with_context());
+            *self.ctx.borrow_mut() = Some(ctx);
+        }
+    }
+
+    fn airdrop(&mut self, pubkey: &Pubkey, lamports: u64) -> Result<(), String> {
+        self.start_if_needed();
+        let mut guard = self.ctx.borrow_mut();
+        let ctx = guard.as_mut().unwrap();
+        let mut data = vec![2u8, 0, 0, 0];
+        data.extend_from_slice(&lamports.to_le_bytes());
+        let ix = Instruction::new_with_bytes(
+            SYSTEM,
+            &data,
+            vec![
+                AccountMeta::new(ctx.payer.pubkey(), true),
+                AccountMeta::new(*pubkey, false),
+            ],
+        );
+        let bh = self
+            .rt
+            .block_on(ctx.banks_client.get_latest_blockhash())
+            .map_err(|e| e.to_string())?;
+        let tx =
+            Transaction::new_signed_with_payer(&[ix], Some(&ctx.payer.pubkey()), &[&ctx.payer], bh);
+        self.rt
+            .block_on(ctx.banks_client.process_transaction(tx))
+            .map_err(|e| e.to_string())
+    }
+
+    fn expire_blockhash(&mut self) {
+        self.start_if_needed();
+        let mut guard = self.ctx.borrow_mut();
+        let ctx = guard.as_mut().unwrap();
+        let _ = self.rt.block_on(ctx.get_new_latest_blockhash());
+    }
+
+    fn latest_blockhash(&mut self) -> Hash {
+        self.start_if_needed();
+        let mut guard = self.ctx.borrow_mut();
+        guard.as_mut().unwrap().last_blockhash
+    }
+
+    fn send_transaction(&mut self, tx: Transaction) -> Result<(), FailedMeta> {
+        self.start_if_needed();
+        let mut guard = self.ctx.borrow_mut();
+        let res = self
+            .rt
+            .block_on(
+                guard
+                    .as_mut()
+                    .unwrap()
+                    .banks_client
+                    .process_transaction_with_metadata(tx),
+            )
+            .unwrap();
+        match res.result {
+            Ok(()) => Ok(()),
+            Err(err) => Err(FailedMeta {
+                err,
+                logs: res.metadata.map_or_else(Vec::new, |m| m.log_messages),
+            }),
+        }
+    }
+
+    fn get_account(&self, addr: &Pubkey) -> Option<Account> {
+        let mut guard = self.ctx.borrow_mut();
+        self.rt
+            .block_on(guard.as_mut().unwrap().banks_client.get_account(*addr))
+            .unwrap()
+    }
+
+    fn get_clock(&self) -> Clock {
+        let mut guard = self.ctx.borrow_mut();
+        self.rt
+            .block_on(guard.as_mut().unwrap().banks_client.get_sysvar::<Clock>())
+            .unwrap()
+    }
+
+    fn set_clock(&mut self, clock: &Clock) {
+        self.start_if_needed();
+        let mut guard = self.ctx.borrow_mut();
+        guard.as_mut().unwrap().set_sysvar(clock);
+    }
+}
+
+fn create_mint(svm: &mut TestSvm, payer: &Keypair, decimals: u8) -> Pubkey {
+    let mint = Keypair::new();
+    let lamports = Rent::default().minimum_balance(82);
+    let mut create = vec![0u8, 0, 0, 0];
+    create.extend_from_slice(&lamports.to_le_bytes());
+    create.extend_from_slice(&82u64.to_le_bytes());
+    create.extend_from_slice(TOKEN_PROGRAM_ID.as_ref());
+    let ix1 = Instruction::new_with_bytes(
+        SYSTEM,
+        &create,
+        vec![
+            AccountMeta::new(payer.pubkey(), true),
+            AccountMeta::new(mint.pubkey(), true),
+        ],
+    );
+    let mut init = vec![20u8, decimals];
+    init.extend_from_slice(payer.pubkey().as_ref());
+    init.push(0);
+    let ix2 = Instruction::new_with_bytes(
+        TOKEN_PROGRAM_ID,
+        &init,
+        vec![AccountMeta::new(mint.pubkey(), false)],
+    );
+    let msg = Message::new(&[ix1, ix2], Some(&payer.pubkey()));
+    let tx = Transaction::new(&[payer, &mint], msg, svm.latest_blockhash());
+    svm.send_transaction(tx).unwrap();
+    mint.pubkey()
+}
 
 struct Env {
-    svm: LiteSVM,
+    svm: TestSvm,
     payer: Keypair,
     accts: MarketAccounts,
 }
 
 impl Env {
     fn new() -> Self {
-        let mut svm = LiteSVM::new();
+        let mut svm = TestSvm::new();
         svm.add_program_from_file(
             PROGRAM_ID,
             concat!(
@@ -44,14 +220,8 @@ impl Env {
         .expect("run `cargo build-sbf --manifest-path program/Cargo.toml` first");
         let payer = Keypair::new();
         svm.airdrop(&payer.pubkey(), 100_000_000_000).unwrap();
-        let base_mint = CreateMint::new(&mut svm, &payer)
-            .decimals(9)
-            .send()
-            .unwrap();
-        let quote_mint = CreateMint::new(&mut svm, &payer)
-            .decimals(6)
-            .send()
-            .unwrap();
+        let base_mint = create_mint(&mut svm, &payer, 9);
+        let quote_mint = create_mint(&mut svm, &payer, 6);
         let market = Keypair::new();
         let accts = MarketAccounts::new(
             market.pubkey(),
@@ -85,7 +255,7 @@ impl Env {
         let tx = Transaction::new(&all, msg, self.svm.latest_blockhash());
         self.svm
             .send_transaction(tx)
-            .map_err(|e| format!("{:?}\n{}", e.err, e.meta.logs.join("\n")))
+            .map_err(|e| format!("{:?}\n{}", e.err, e.logs.join("\n")))
             .unwrap();
     }
 
@@ -93,20 +263,49 @@ impl Env {
     fn wallet(&mut self, base: u64, quote: u64) -> (Keypair, Pubkey, Pubkey) {
         let k = Keypair::new();
         self.svm.airdrop(&k.pubkey(), 1_000_000_000).unwrap();
-        let mut ata = |mint: Pubkey, amount: u64| {
-            let a = CreateAssociatedTokenAccountIdempotent::new(&mut self.svm, &self.payer, &mint)
-                .owner(&k.pubkey())
-                .send()
-                .unwrap();
+        let base_mint = self.accts.base_mint;
+        let quote_mint = self.accts.quote_mint;
+        let mut setup = |mint: Pubkey, amount: u64| {
+            let a = Pubkey::find_program_address(
+                &[
+                    k.pubkey().as_ref(),
+                    TOKEN_PROGRAM_ID.as_ref(),
+                    mint.as_ref(),
+                ],
+                &ATA,
+            )
+            .0;
+            let ix_ata = Instruction::new_with_bytes(
+                ATA,
+                &[1],
+                vec![
+                    AccountMeta::new(self.payer.pubkey(), true),
+                    AccountMeta::new(a, false),
+                    AccountMeta::new_readonly(k.pubkey(), false),
+                    AccountMeta::new_readonly(mint, false),
+                    AccountMeta::new_readonly(SYSTEM, false),
+                    AccountMeta::new_readonly(TOKEN_PROGRAM_ID, false),
+                ],
+            );
+            let mut ixs = vec![ix_ata];
             if amount > 0 {
-                MintTo::new(&mut self.svm, &self.payer, &mint, &a, amount)
-                    .send()
-                    .unwrap();
+                let mut d = vec![7u8];
+                d.extend_from_slice(&amount.to_le_bytes());
+                ixs.push(Instruction::new_with_bytes(
+                    TOKEN_PROGRAM_ID,
+                    &d,
+                    vec![
+                        AccountMeta::new(mint, false),
+                        AccountMeta::new(a, false),
+                        AccountMeta::new_readonly(self.payer.pubkey(), true),
+                    ],
+                ));
             }
+            self.send(&ixs, &[]);
             a
         };
-        let b = ata(self.accts.base_mint, base);
-        let q = ata(self.accts.quote_mint, quote);
+        let b = setup(base_mint, base);
+        let q = setup(quote_mint, quote);
         (k, b, q)
     }
 
@@ -116,7 +315,7 @@ impl Env {
     }
 
     fn now(&self) -> i64 {
-        self.svm.get_sysvar::<solana_clock::Clock>().unix_timestamp
+        self.svm.get_clock().unix_timestamp
     }
 
     fn amm(&self) -> MatchBookAmm {
@@ -244,9 +443,9 @@ fn buy_quote_matches_execution() {
 fn sell_quote_matches_execution_and_skips_expired_orders() {
     let mut env = seeded();
     // Past the bid's expiry: the quote must skip it, as the program does.
-    let mut clock = env.svm.get_sysvar::<solana_clock::Clock>();
+    let mut clock = env.svm.get_clock();
     clock.unix_timestamp += 60;
-    env.svm.set_sysvar(&clock);
+    env.svm.set_clock(&clock);
     let amm = env.amm();
     let a = env.accts;
     let amount = 7 * LOT + 123; // the odd atoms are not sold

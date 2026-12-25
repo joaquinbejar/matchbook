@@ -1,4 +1,4 @@
-//! LiteSVM harness for the Matchbook program.
+//! `solana-program-test` harness for the Matchbook program.
 #![allow(
     clippy::result_large_err,
     dead_code,
@@ -8,13 +8,214 @@
     missing_docs
 )]
 
-use litesvm::{
-    types::{FailedTransactionMetadata, TransactionMetadata},
-    LiteSVM,
-};
-use litesvm_token::CreateMint;
+use std::cell::RefCell;
+
 use matchbook_program::engine::{Market, MarketTotals, TraderLeaf};
 use matchbook_program::instruction::{build, CreateMarketArgs, OrderArgs, SwapArgs};
+use solana_account::Account;
+use solana_address::Address;
+use solana_clock::Clock;
+use solana_hash::Hash;
+use solana_instruction::{AccountMeta, Instruction};
+use solana_keypair::Keypair;
+use solana_message::Message;
+use solana_program_test::{ProgramTest, ProgramTestContext};
+use solana_rent::Rent;
+use solana_signer::Signer;
+use solana_transaction::Transaction;
+use solana_transaction_error::TransactionError;
+
+/// Return data payload exposed by a transaction.
+#[derive(Debug, Clone, Default)]
+pub struct TransactionReturnData {
+    pub data: Vec<u8>,
+}
+
+/// Metadata returned on a successful transaction.
+#[derive(Debug, Clone)]
+pub struct TransactionMetadata {
+    pub compute_units_consumed: u64,
+    pub logs: Vec<String>,
+    pub return_data: TransactionReturnData,
+}
+
+/// Error returned on a failed transaction.
+#[derive(Debug, Clone)]
+pub struct FailedTransactionMetadata {
+    pub err: TransactionError,
+    pub meta: TransactionMetadata,
+}
+
+const BPF_LOADER_V2: Address =
+    Address::from_str_const("BPFLoader2111111111111111111111111111111111");
+
+/// Synchronous wrapper over `solana_program_test::ProgramTestContext` exposing
+/// the minimal surface needed by the Matchbook integration and benchmark tests.
+pub struct LiteSVM {
+    rt: tokio::runtime::Runtime,
+    ctx: RefCell<Option<ProgramTestContext>>,
+    pt: Option<ProgramTest>,
+}
+
+impl LiteSVM {
+    pub fn new() -> Self {
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .expect("tokio runtime");
+        let mut pt = ProgramTest::default();
+        pt.prefer_bpf(true);
+        Self {
+            rt,
+            ctx: RefCell::new(None),
+            pt: Some(pt),
+        }
+    }
+
+    pub fn add_program_from_file(
+        &mut self,
+        program_id: Address,
+        path: impl AsRef<std::path::Path>,
+    ) -> Result<(), std::io::Error> {
+        let elf = std::fs::read(path)?;
+        let lamports = Rent::default().minimum_balance(elf.len());
+        let account = Account {
+            lamports,
+            data: elf,
+            owner: BPF_LOADER_V2,
+            executable: true,
+            rent_epoch: 0,
+        };
+        self.pt
+            .as_mut()
+            .expect("programs must be added before starting the runtime")
+            .add_account(program_id, account);
+        Ok(())
+    }
+
+    fn ensure_started(&self) {
+        assert!(
+            self.ctx.borrow().is_some(),
+            "LiteSVM context not started yet"
+        );
+    }
+
+    fn start_if_needed(&mut self) {
+        if self.ctx.borrow().is_none() {
+            let pt = self.pt.take().expect("ProgramTest already started");
+            let ctx = self.rt.block_on(pt.start_with_context());
+            *self.ctx.borrow_mut() = Some(ctx);
+        }
+    }
+
+    pub fn minimum_balance_for_rent_exemption(&self, space: usize) -> u64 {
+        Rent::default().minimum_balance(space)
+    }
+
+    pub fn airdrop(&mut self, pubkey: &Address, lamports: u64) -> Result<(), String> {
+        self.start_if_needed();
+        let mut guard = self.ctx.borrow_mut();
+        let ctx = guard.as_mut().unwrap();
+        let mut data = vec![2u8, 0, 0, 0]; // SystemInstruction::Transfer
+        data.extend_from_slice(&lamports.to_le_bytes());
+        let ix = Instruction::new_with_bytes(
+            SYSTEM,
+            &data,
+            vec![
+                AccountMeta::new(ctx.payer.pubkey(), true),
+                AccountMeta::new(*pubkey, false),
+            ],
+        );
+        let bh = self
+            .rt
+            .block_on(ctx.banks_client.get_latest_blockhash())
+            .map_err(|e| e.to_string())?;
+        let tx =
+            Transaction::new_signed_with_payer(&[ix], Some(&ctx.payer.pubkey()), &[&ctx.payer], bh);
+        self.rt
+            .block_on(ctx.banks_client.process_transaction(tx))
+            .map_err(|e| e.to_string())
+    }
+
+    pub fn expire_blockhash(&mut self) {
+        self.start_if_needed();
+        let mut guard = self.ctx.borrow_mut();
+        let ctx = guard.as_mut().unwrap();
+        let _ = self.rt.block_on(ctx.get_new_latest_blockhash());
+    }
+
+    pub fn latest_blockhash(&mut self) -> Hash {
+        self.start_if_needed();
+        let mut guard = self.ctx.borrow_mut();
+        let ctx = guard.as_mut().unwrap();
+        ctx.last_blockhash
+    }
+
+    pub fn send_transaction(
+        &mut self,
+        tx: Transaction,
+    ) -> Result<TransactionMetadata, FailedTransactionMetadata> {
+        self.start_if_needed();
+        let mut guard = self.ctx.borrow_mut();
+        let ctx = guard.as_mut().unwrap();
+        let res = self
+            .rt
+            .block_on(ctx.banks_client.process_transaction_with_metadata(tx))
+            .expect("banks_client transport error");
+        let meta = TransactionMetadata {
+            compute_units_consumed: res
+                .metadata
+                .as_ref()
+                .map_or(0, |m| m.compute_units_consumed),
+            logs: res
+                .metadata
+                .as_ref()
+                .map_or_else(Vec::new, |m| m.log_messages.clone()),
+            return_data: TransactionReturnData {
+                data: res
+                    .metadata
+                    .as_ref()
+                    .and_then(|m| m.return_data.as_ref())
+                    .map_or_else(Vec::new, |r| r.data.clone()),
+            },
+        };
+        match res.result {
+            Ok(()) => Ok(meta),
+            Err(err) => Err(FailedTransactionMetadata { err, meta }),
+        }
+    }
+
+    pub fn get_account(&self, addr: &Address) -> Option<Account> {
+        self.ensure_started();
+        let mut guard = self.ctx.borrow_mut();
+        let ctx = guard.as_mut().unwrap();
+        self.rt
+            .block_on(ctx.banks_client.get_account(*addr))
+            .expect("get_account")
+    }
+
+    pub fn get_sysvar(&self) -> Clock {
+        self.ensure_started();
+        let mut guard = self.ctx.borrow_mut();
+        let ctx = guard.as_mut().unwrap();
+        self.rt
+            .block_on(ctx.banks_client.get_sysvar::<Clock>())
+            .expect("get_sysvar")
+    }
+
+    pub fn set_sysvar(&mut self, sysvar: &Clock) {
+        self.start_if_needed();
+        let mut guard = self.ctx.borrow_mut();
+        let ctx = guard.as_mut().unwrap();
+        ctx.set_sysvar(sysvar);
+    }
+}
+
+impl Default for LiteSVM {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 
 /// Swap request as tests write it (the side travels in the instruction header).
 #[derive(Clone, Copy)]
@@ -26,12 +227,6 @@ pub struct Swap {
     pub min_out: u64,
     pub match_limit: u32,
 }
-use solana_address::Address;
-use solana_instruction::{AccountMeta, Instruction};
-use solana_keypair::Keypair;
-use solana_message::Message;
-use solana_signer::Signer;
-use solana_transaction::Transaction;
 
 pub const TOKEN: Address = Address::from_str_const("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
 pub const TOKEN_2022: Address =
@@ -47,14 +242,14 @@ pub fn ata(owner: &Address, mint: &Address, tp: &Address) -> Address {
     Address::find_program_address(&[owner.as_ref(), tp.as_ref(), mint.as_ref()], &ATA).0
 }
 
-/// Creates a Token-2022 mint with no extensions (82 bytes).
-pub fn create_mint_2022(svm: &mut LiteSVM, payer: &Keypair, decimals: u8) -> Address {
+/// Creates an SPL Token or Token-2022 mint (82 bytes, InitializeMint2).
+pub fn create_mint(svm: &mut LiteSVM, payer: &Keypair, decimals: u8, tp: &Address) -> Address {
     let mint = Keypair::new();
     let lamports = svm.minimum_balance_for_rent_exemption(82);
     let mut create = vec![0u8, 0, 0, 0];
     create.extend_from_slice(&lamports.to_le_bytes());
     create.extend_from_slice(&82u64.to_le_bytes());
-    create.extend_from_slice(TOKEN_2022.as_ref());
+    create.extend_from_slice(tp.as_ref());
     let ix1 = Instruction::new_with_bytes(
         SYSTEM,
         &create,
@@ -66,15 +261,16 @@ pub fn create_mint_2022(svm: &mut LiteSVM, payer: &Keypair, decimals: u8) -> Add
     let mut init = vec![20u8, decimals];
     init.extend_from_slice(payer.pubkey().as_ref());
     init.push(0);
-    let ix2 = Instruction::new_with_bytes(
-        TOKEN_2022,
-        &init,
-        vec![AccountMeta::new(mint.pubkey(), false)],
-    );
+    let ix2 = Instruction::new_with_bytes(*tp, &init, vec![AccountMeta::new(mint.pubkey(), false)]);
     let msg = Message::new(&[ix1, ix2], Some(&payer.pubkey()));
     let tx = Transaction::new(&[payer, &mint], msg, svm.latest_blockhash());
     svm.send_transaction(tx).unwrap();
     mint.pubkey()
+}
+
+/// Creates a Token-2022 mint with no extensions (82 bytes).
+pub fn create_mint_2022(svm: &mut LiteSVM, payer: &Keypair, decimals: u8) -> Address {
+    create_mint(svm, payer, decimals, &TOKEN_2022)
 }
 
 pub struct User {
@@ -122,20 +318,8 @@ impl H {
         svm.airdrop(&authority.pubkey(), 1_000_000_000).unwrap();
         let base_tp = TOKEN;
         let quote_tp = if quote_2022 { TOKEN_2022 } else { TOKEN };
-        let base_mint = CreateMint::new(&mut svm, &payer)
-            .decimals(9)
-            .token_program_id(&base_tp)
-            .send()
-            .unwrap();
-        let quote_mint = if quote_2022 {
-            create_mint_2022(&mut svm, &payer, 6)
-        } else {
-            CreateMint::new(&mut svm, &payer)
-                .decimals(6)
-                .token_program_id(&quote_tp)
-                .send()
-                .unwrap()
-        };
+        let base_mint = create_mint(&mut svm, &payer, 9, &base_tp);
+        let quote_mint = create_mint(&mut svm, &payer, 6, &quote_tp);
         let market_kp = Keypair::new();
         let market = market_kp.pubkey();
         let vault_auth = Address::find_program_address(
