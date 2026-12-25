@@ -2441,7 +2441,7 @@ dependencies = [
  "solana-compute-budget-interface",
  "solana-keypair",
  "solana-message",
- "solana-pubkey 3.0.0",
+ "solana-pubkey 4.3.0",
  "solana-rpc-client",
  "solana-rpc-client-api",
  "solana-signature",
@@ -2516,7 +2516,7 @@ dependencies = [
  "solana-instruction 3.5.1",
  "solana-keypair",
  "solana-message",
- "solana-pubkey 3.0.0",
+ "solana-pubkey 4.3.0",
  "solana-signer",
  "solana-transaction",
 ]
