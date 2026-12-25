@@ -2387,9 +2387,9 @@ dependencies = [
 
 [[package]]
 name = "litesvm-token"
-version = "0.18.1"
+version = "0.18.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c4b84fd985c9b2815f2696de7fda7c99260291f6e62b5c61873bd909281926b4"
+checksum = "95810ae00f49db8e247e193eac552896384f27214ffc6c8598f041409d9f7125"
 dependencies = [
  "litesvm",
  "smallvec",
