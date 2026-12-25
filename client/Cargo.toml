@@ -36,7 +36,7 @@ solana-signer = "3"
 solana-system-interface = { version = "3", features = ["bincode"] }
 solana-transaction = "4"
 solana-transaction-status-client-types = "4.3"
-spl-associated-token-account-interface = "2"
+spl-associated-token-account-interface = "3"
 spl-token-interface = "3"
 
 [lints]
