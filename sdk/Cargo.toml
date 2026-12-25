@@ -27,7 +27,7 @@ rust_decimal = { version = "1.43", optional = true }
 litesvm = "0.18"
 litesvm-token = "0.18"
 solana-clock = "~3.2.0"
-solana-keypair = "3.1.2"
+solana-keypair = "4.0.0"
 solana-signer = "3.0.1"
 solana-message = "4.2.4"
 solana-transaction = "4.1.5"
