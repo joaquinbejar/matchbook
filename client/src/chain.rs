@@ -242,6 +242,7 @@ impl Chain {
                 encoding: Some(UiTransactionEncoding::Json),
                 commitment: Some(CommitmentConfig::confirmed()),
                 max_supported_transaction_version: Some(0),
+                min_context_slot: None,
             },
         )?;
         let meta = tx.transaction.meta.context("transaction has no metadata")?;

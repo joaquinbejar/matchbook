@@ -16,8 +16,6 @@
 mod common;
 
 use common::*;
-use litesvm::LiteSVM;
-use litesvm_token::CreateMint;
 use solana_address::Address;
 use solana_instruction::{AccountMeta, Instruction};
 use solana_keypair::Keypair;
@@ -138,14 +136,8 @@ impl O {
         svm.add_program_from_file(OPENBOOK, path).unwrap();
         let payer = Keypair::new();
         svm.airdrop(&payer.pubkey(), 1_000_000_000_000).unwrap();
-        let base_mint = CreateMint::new(&mut svm, &payer)
-            .decimals(9)
-            .send()
-            .unwrap();
-        let quote_mint = CreateMint::new(&mut svm, &payer)
-            .decimals(6)
-            .send()
-            .unwrap();
+        let base_mint = create_mint(&mut svm, &payer, 9, &TOKEN);
+        let quote_mint = create_mint(&mut svm, &payer, 6, &TOKEN);
         let (market_kp, bids_kp, asks_kp, heap_kp) = (
             Keypair::new(),
             Keypair::new(),
