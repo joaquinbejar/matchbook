@@ -32,7 +32,7 @@ solana-pubkey = "3"
 solana-rpc-client = "4.3"
 solana-rpc-client-api = "4.3"
 solana-signature = "3"
-solana-signer = "3"
+solana-signer = "4"
 solana-system-interface = { version = "3", features = ["bincode"] }
 solana-transaction = "4"
 solana-transaction-status-client-types = "4.3"
