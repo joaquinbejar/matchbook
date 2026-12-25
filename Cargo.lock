@@ -3013,7 +3013,7 @@ dependencies = [
 
 [[package]]
 name = "matchbook-client"
-version = "1.0.1"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -3040,7 +3040,7 @@ dependencies = [
 
 [[package]]
 name = "matchbook-engine"
-version = "1.0.1"
+version = "1.1.0"
 dependencies = [
  "bytemuck",
  "proptest",
@@ -3048,7 +3048,7 @@ dependencies = [
 
 [[package]]
 name = "matchbook-playground"
-version = "1.0.1"
+version = "1.1.0"
 dependencies = [
  "bytemuck",
  "matchbook-engine",
@@ -3056,13 +3056,13 @@ dependencies = [
 
 [[package]]
 name = "matchbook-program"
-version = "1.0.1"
+version = "1.1.0"
 dependencies = [
  "base64 0.23.1",
  "bytemuck",
  "matchbook-engine",
  "matchbook-program",
- "pinocchio",
+ "pinocchio 0.12.0",
  "pinocchio-associated-token-account",
  "pinocchio-system",
  "pinocchio-token",
@@ -3087,7 +3087,7 @@ dependencies = [
 
 [[package]]
 name = "matchbook-sdk"
-version = "1.0.1"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -3543,41 +3543,54 @@ dependencies = [
  "solana-account-view 2.1.0",
  "solana-address 2.10.0",
  "solana-define-syscall 5.4.0",
- "solana-instruction-view",
+ "solana-instruction-view 2.1.0",
+ "solana-program-error",
+]
+
+[[package]]
+name = "pinocchio"
+version = "0.12.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "402c0799a02d9b979837f50cade9f758898813430873542b87a62aaa3d56022a"
+dependencies = [
+ "solana-account-view 3.0.0",
+ "solana-address 2.10.0",
+ "solana-define-syscall 5.4.0",
+ "solana-instruction-view 3.1.0",
  "solana-program-error",
 ]
 
 [[package]]
 name = "pinocchio-associated-token-account"
-version = "0.4.0"
+version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c552da2a965b33511ac54494e434e69be0ae12da1619a72594b76703c3dca211"
+checksum = "6a7fb10ff1c45b804c1b6131eb44aca7e54b4bc6833b1f3dd40fd7f1b654cf8e"
 dependencies = [
- "solana-account-view 2.1.0",
+ "solana-account-view 3.0.0",
  "solana-address 2.10.0",
- "solana-instruction-view",
+ "solana-instruction-view 3.1.0",
  "solana-program-error",
 ]
 
 [[package]]
 name = "pinocchio-system"
-version = "0.6.1"
+version = "0.7.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f3ae2ee67b42e2ac797dd88312da473c895660e270d8093e0ba2749b885b5778"
+checksum = "7b24e17c769db7cc75a16bba2d70f953c8eaf33ef7d696bdde005cf6d9322833"
 dependencies = [
- "pinocchio",
+ "pinocchio 0.12.0",
  "solana-address 2.10.0",
 ]
 
 [[package]]
 name = "pinocchio-token"
-version = "0.7.0"
+version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "217e3259f93a1520e4692b18653dad4d29af54ffc8b3a09819808be85dada074"
+checksum = "8bd2c9ec7dec1b4f519c87fdcac921635b6a6ff163c525ee53d1e796ad422df5"
 dependencies = [
- "solana-account-view 2.1.0",
+ "solana-account-view 3.0.0",
  "solana-address 2.10.0",
- "solana-instruction-view",
+ "solana-instruction-view 3.1.0",
  "solana-program-error",
 ]
 
@@ -5745,6 +5758,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6ab7a27d0c4214b9f7389c3dd00b68c93093a67f1dcc5b7893aebe299bbcbb47"
 dependencies = [
  "solana-account-view 2.1.0",
+ "solana-address 2.10.0",
+ "solana-define-syscall 5.4.0",
+ "solana-program-error",
+]
+
+[[package]]
+name = "solana-instruction-view"
+version = "3.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e963ddd242be48f70789a88df09a8d36396ecbf5ada2080358e2d9117290064e"
+dependencies = [
+ "solana-account-view 3.0.0",
  "solana-address 2.10.0",
  "solana-define-syscall 5.4.0",
  "solana-program-error",
@@ -7925,7 +7950,7 @@ dependencies = [
  "num-derive 0.5.1",
  "num-traits",
  "num_enum",
- "pinocchio",
+ "pinocchio 0.11.2",
  "solana-account-info",
  "solana-address 2.10.0",
  "solana-instruction 3.5.1",
@@ -7971,7 +7996,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c7722274f4c697c3db5d6a3165f0ad5c2fb53ad14f1d1ab6dcfcfbd56e0c151f"
 dependencies = [
  "bytemuck",
- "pinocchio",
+ "pinocchio 0.11.2",
  "solana-account-info",
  "solana-account-view 2.1.0",
  "solana-address 2.10.0",
